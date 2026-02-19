@@ -3,7 +3,7 @@ uvicorn
 python-dotenv
 requests
 pydantic
-chromadb
+chromadb==0.5.3
 PyMuPDF
 python-docx
 nltk
