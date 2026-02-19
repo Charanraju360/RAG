@@ -8,3 +8,4 @@ PyMuPDF
 python-docx
 nltk
 langdetect
+python-multipart
