@@ -18,7 +18,6 @@ st.set_page_config(
 # For local dev, keep localhost
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000/api")
 
-# ── Batman Theme CSS ────────────────────────────────────────────────────────────
 st.markdown("""
 <style>
 /* ── Google Font ── */
@@ -95,7 +94,31 @@ html, body, [data-testid="stAppViewContainer"], [data-testid="stApp"] {
     transition: border-color 0.3s ease;
 }
 [data-testid="stFileUploader"]:hover { border-color: #ffd700 !important; }
-[data-testid="stFileUploader"] label { color: #1a1a1a !important; font-weight: 500 !important; }
+
+/* FIX 4: File uploader dropzone has a dark background — force white text */
+[data-testid="stFileUploaderDropzone"] {
+    background: #1a1a1a !important;
+    border-radius: 8px !important;
+}
+[data-testid="stFileUploaderDropzoneInstructions"],
+[data-testid="stFileUploaderDropzoneInstructions"] span,
+[data-testid="stFileUploaderDropzoneInstructions"] small,
+[data-testid="stFileUploaderDropzoneInstructions"] div,
+[data-testid="stFileUploaderDropzone"] span,
+[data-testid="stFileUploaderDropzone"] small,
+[data-testid="stFileUploaderDropzone"] div,
+[data-testid="stFileUploaderDropzone"] p {
+    color: #ffffff !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+}
+[data-testid="stFileUploaderDropzone"] button {
+    color: #1a1a1a !important;
+    border: 2px solid #ffd700 !important;
+    background: #ffd700 !important;
+    font-weight: 600 !important;
+    opacity: 1 !important;
+}
 
 /* ── Buttons ── */
 .stButton > button {
@@ -121,6 +144,18 @@ html, body, [data-testid="stAppViewContainer"], [data-testid="stApp"] {
     opacity: 0.5 !important;
     cursor: not-allowed !important;
     transform: none !important;
+}
+
+/* FIX 3: Center the Process Document button */
+.upload-btn-wrapper {
+    display: flex;
+    justify-content: center;
+    margin-top: 1rem;
+}
+.upload-btn-wrapper .stButton > button {
+    width: auto !important;
+    min-width: 220px !important;
+    padding: 0.875rem 2.5rem !important;
 }
 
 /* ── Secondary button (Upload New Doc) ── */
@@ -252,7 +287,7 @@ html, body, [data-testid="stAppViewContainer"], [data-testid="stApp"] {
     40%           { transform: scale(1); }
 }
 
-/* ── Chat input area ── */
+/* FIX 1: Restore cursor and interactivity on text input */
 .stTextInput > div > div > input {
     background: #fafafa !important;
     border: 2px solid #e0e0e0 !important;
@@ -262,12 +297,24 @@ html, body, [data-testid="stAppViewContainer"], [data-testid="stApp"] {
     color: #1a1a1a !important;
     font-family: 'Inter', sans-serif !important;
     transition: border-color 0.3s ease, background 0.3s ease !important;
+    cursor: text !important;
+    caret-color: #1a1a1a !important;
+    pointer-events: auto !important;
+    position: relative !important;
+    z-index: 10 !important;
 }
 .stTextInput > div > div > input:focus {
     border-color: #ffd700 !important;
     background: #fff !important;
     outline: none !important;
     box-shadow: none !important;
+    caret-color: #1a1a1a !important;
+}
+/* Ensure no overlay is blocking the input */
+.stTextInput > div > div {
+    pointer-events: auto !important;
+    position: relative !important;
+    z-index: 10 !important;
 }
 .stTextInput label { display: none !important; }
 
@@ -296,6 +343,12 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if "thinking" not in st.session_state:
     st.session_state.thinking = False
+# FIX 2: Track last submitted value to detect Enter key and avoid duplicates
+if "last_submitted" not in st.session_state:
+    st.session_state.last_submitted = ""
+# Used to force-clear the text input by remounting it with a new key
+if "input_key" not in st.session_state:
+    st.session_state.input_key = 0
 
 # ── Header ─────────────────────────────────────────────────────────────────────
 st.markdown("""
@@ -339,7 +392,12 @@ if not st.session_state.doc_uploaded:
     status_placeholder = st.empty()
 
     if uploaded_file:
-        if st.button("Process Document", key="upload_btn"):
+        # FIX 3: Center the button using a flex wrapper
+        st.markdown('<div class="upload-btn-wrapper">', unsafe_allow_html=True)
+        clicked = st.button("Process Document", key="upload_btn")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+        if clicked:
             status_placeholder.markdown(
                 '<div class="status-info">⏳ Processing document...</div>',
                 unsafe_allow_html=True
@@ -434,20 +492,34 @@ else:
     input_col, btn_col = st.columns([5, 1])
 
     with input_col:
+        # on_change fires when Enter is pressed — capture value, bump input_key
+        # to remount the widget (clears it), then trigger the send flow.
+        def handle_enter():
+            input_key = f"question_input_{st.session_state.input_key}"
+            val = st.session_state[input_key].strip()
+            if val and val != st.session_state.last_submitted:
+                st.session_state.last_submitted = val
+                st.session_state.messages.append({"role": "user", "content": val})
+                st.session_state.thinking = True
+                st.session_state.input_key += 1  # remounts widget = clears text
+
         question = st.text_input(
             "question",
             placeholder="Type your question here...",
             label_visibility="collapsed",
-            key="question_input"
+            key=f"question_input_{st.session_state.input_key}",
+            on_change=handle_enter
         )
 
     with btn_col:
         send = st.button("➤ Send", key="send_btn")
 
-    # ── Handle send ───────────────────────────────────────────────────────────
-    if send and question.strip():
+    # ── Handle Send button click ───────────────────────────────────────────────
+    if send and question.strip() and question.strip() != st.session_state.last_submitted:
+        st.session_state.last_submitted = question.strip()
         st.session_state.messages.append({"role": "user", "content": question.strip()})
         st.session_state.thinking = True
+        st.session_state.input_key += 1  # clears the input field
         st.rerun()
 
     # ── Fetch answer when thinking is True ────────────────────────────────────
